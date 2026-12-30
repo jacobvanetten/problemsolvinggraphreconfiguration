@@ -19,26 +19,35 @@ the system's behaviour when one claim (edge sign) is reversed.
 | Module | Purpose |
 |---|---|
 | `schema.py` | Pydantic models `Node`, `SignedEdge`, `SignedGraph`; networkx and pandas conversion |
-| `analysis.py` | `path_signs`, `net_effect`, `cycles`, `cycles_dataframe`, `flip_report` |
+| `analysis.py` | `path_signs`, `net_effect`, `cycles`, `cycles_dataframe`, `flip_report`; timing: `effect_timeline`, `effect_at`, `delay_report` |
+| `strength.py` | Plackett-Luce edge worths: `net_effect_probability`, `probability_timeline`, `worths_from_tricot` |
 | `viz.py` | pyvis rendering (`to_pyvis`, `write_html`) |
-| `toy.py` | `toy_graph()` — the small reference graph; `seeded_toy_graph()` — the same plus an improved seed |
+| `toy.py` | `toy_graph()` — the small reference graph; `seeded_toy_graph()` — the same plus an improved seed, its spread (`seed_adoption`) and early adopters as a separate actor |
 
 ## Schema conventions
 
 - **`SignedGraph` is the source of truth.** It is an immutable pydantic model; networkx
   graphs are derived views (`to_networkx()`), built on demand and never stored.
-- **Edges**: `SignedEdge(source, target, sign, passage, citation=None)`.
+- **Edges**: `SignedEdge(source, target, sign, passage, citation=None, delay=0, worth=None, log_worth_se=None)`.
   - `source` / `target` are **node ids** (graph endpoints), not bibliographic sources.
   - `sign` is exactly `+1` or `-1` (`Sign = Literal[1, -1]`). `+1`: more source → more
-    target. `-1`: more source → less target. No zero, no weights.
+    target. `-1`: more source → less target. No zero. Strength never goes in the sign.
+  - `delay` is a non-negative integer number of time steps; the unit is `SignedGraph.time_unit`.
+  - `worth` (optional, > 0) is the edge's strength as a Plackett-Luce worth **relative to an
+    anchor link of worth 1** (proportional pass-through, elasticity 1). Elicit worths as
+    elasticities (unit-free) with the anchor link included in the comparisons, then load
+    them with `worths_from_tricot`. `log_worth_se` is the standard error of `log(worth)`.
   - `passage` is required and non-empty: the verbatim text the claim was taken from.
     Never invent or paraphrase passages; bibliographic info goes in `citation`.
 - **Graph invariants** (enforced by a validator): unique node ids, every edge endpoint is
   a declared node, at most one edge per ordered pair, no self-loops. Contradictory claims
   about the same pair must be resolved before building the graph, not stored as two edges.
 - **Immutability**: all models are `frozen=True`. To change a graph, build a new one
-  (e.g. `graph.with_flipped_edge(u, v)`, `graph.model_copy(update=...)`).
-- In networkx views, edge attributes are `sign`, `passage`, `citation`; node attribute is `label`.
+  (`graph.with_flipped_edge(u, v)`, `graph.with_delayed_edge(u, v, extra)`,
+  `graph.with_edge_changes(u, v, **fields)`). `model_copy(update=...)` skips validation:
+  use `SignedEdge.updated(...)` to change edge fields.
+- In networkx views, edge attributes are the edge fields other than `source`/`target`;
+  node attribute is `label`; graph attribute is `time_unit`.
 - Node ids are `snake_case` strings; `label` is optional human-readable text.
 
 ## Analysis conventions
@@ -60,14 +69,44 @@ the system's behaviour when one claim (edge sign) is reversed.
   `effect_changes_dataframe()`.
 - Results are pydantic models; tabular views are pandas DataFrames (`*_dataframe`).
 
+## Timing conventions
+
+- Path and cycle delay = **sum** of edge delays. A path has *arrived* at time `t` when its
+  delay ≤ `t`, with time counted from the change in its first node.
+- `effect_timeline(graph, a, b)` gives one `EffectStep(time, effect, n_paths)` per distinct
+  path delay; each step holds until the next, and the last is the steady state.
+- Delaying an edge is a reconfiguration move like flipping: `delay_report(graph, u, v, extra)`
+  lists the pairs whose timeline changes and the cycles through the edge. Exclusivity
+  (breeders' rights, patents) is modelled as extra delay on the edge that spreads the
+  benefit to others.
+- Loops are not simulated over time (no dynamics); only simple paths and their delays.
+
+## Strength conventions
+
+- Latent log-strength of an edge = `log(worth)` + Gumbel noise centred on its median, so
+  P(edge e stronger than f) = w_e / (w_e + w_f) and an edge's median strength is its worth.
+  With `log_worth_se`, `log(worth)` is also drawn from a normal (estimation error).
+- Strengths multiply along a path (elasticities chain). Every draw samples each edge once
+  and reuses it in all paths through it.
+- `net_effect_probability` reports P(net effect > 0) under two rules: `total` (signed sum
+  of path strengths, the default reading) and `strongest` (sign of the strongest path),
+  plus the median total effect. It replaces `mixed` with a probability; it does not
+  replace `NetEffect`, which stays the structural answer.
+- Sampling is seeded (`seed=0`, `n_samples=20_000` by default) so results are reproducible.
+  Tests of probabilities use exact properties (Plackett-Luce pairwise formula, symmetry,
+  certainty when all paths share a sign) or tolerances, never values copied from output.
+- Every edge on the paths used must have a worth, or a `ValueError` names the missing ones.
+
 ## Visualisation
 
 `viz.to_pyvis`: green solid edges = +1, red dashed edges = −1, edge hover shows the
-passage (and citation). Generated `.html` files are git-ignored.
+passage (and citation), delay and worth; delays appear in the label (`+ [2]`) and line
+width grows with worth. Generated `.html` files are git-ignored.
 
 ## Tests
 
-- Tests use `toy_graph()`; its structure is documented in `toy.py`. It has one
+- Tests use `toy_graph()` and `seeded_toy_graph()`; their structure, delays and
+  illustrative worths are documented in `toy.py`. The baseline has one
   reinforcing loop (via hunger/labour), one balancing loop (via farm income/fertiliser),
   and a mixed effect of `rainfall` on `hunger`. If you change it, update the expected
   values in tests deliberately rather than regenerating them from output.

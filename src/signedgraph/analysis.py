@@ -1,6 +1,8 @@
-"""Path signs, cycle polarity and edge-flip reports for a :class:`SignedGraph`.
+"""Path signs, cycle polarity, timing, and edge-flip/delay reports for a :class:`SignedGraph`.
 
-The sign of a path or cycle is the product of its edge signs. All enumeration is
+The sign of a path or cycle is the product of its edge signs; its delay is the sum of
+its edge delays. A path's effect has *arrived* at time ``t`` when its delay is <= ``t``
+(time counted from the change in the path's first node). All enumeration is
 over *simple* paths/cycles, which is exponential in the worst case: fine for
 hand-built or LLM-extracted graphs of tens of nodes, not for large networks.
 """
@@ -38,6 +40,7 @@ class SignedPath(BaseModel):
     nodes: tuple[str, ...]
     sign: Sign
     passages: tuple[str, ...]
+    delay: int = 0
 
     @property
     def edges(self) -> tuple[tuple[str, str], ...]:
@@ -52,6 +55,7 @@ class Cycle(BaseModel):
     nodes: tuple[str, ...]
     sign: Sign
     passages: tuple[str, ...]
+    delay: int = 0
 
     @property
     def polarity(self) -> Polarity:
@@ -120,12 +124,77 @@ class FlipReport(BaseModel):
         return "\n".join(lines)
 
 
+class EffectStep(BaseModel):
+    """From ``time`` on (until the next step), ``n_paths`` paths have arrived with net ``effect``."""
+
+    model_config = ConfigDict(frozen=True)
+
+    time: int
+    effect: NetEffect
+    n_paths: int
+
+
+def format_timeline(steps: Iterable[EffectStep]) -> str:
+    parts = [f"{s.effect} from t={s.time} ({s.n_paths} path{'s' * (s.n_paths != 1)})" for s in steps]
+    return ", ".join(parts) or "no path"
+
+
+class TimelineChange(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    source: str
+    target: str
+    before: tuple[EffectStep, ...]
+    after: tuple[EffectStep, ...]
+
+
+class CycleDelayChange(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    nodes: tuple[str, ...]
+    before: int
+    after: int
+
+
+class DelayReport(BaseModel):
+    """What changes when ``extra`` time steps are added to the delay of ``source -> target``.
+
+    ``timeline_changes`` lists node pairs whose :func:`effect_timeline` changed;
+    ``cycle_changes`` lists every cycle through the edge with its old and new delay.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    source: str
+    target: str
+    old_delay: int
+    new_delay: int
+    cycle_changes: tuple[CycleDelayChange, ...]
+    timeline_changes: tuple[TimelineChange, ...]
+
+    def summary(self) -> str:
+        lines = [f"Delay {self.source} -> {self.target}: {self.old_delay} => {self.new_delay}"]
+        if not self.cycle_changes and not self.timeline_changes:
+            lines.append("  no timing changes")
+        for c in self.cycle_changes:
+            lines.append(f"  cycle {' -> '.join(c.nodes)}: delay {c.before} => {c.after}")
+        for t in self.timeline_changes:
+            lines.append(f"  effect {t.source} on {t.target}:")
+            lines.append(f"    before: {format_timeline(t.before)}")
+            lines.append(f"    after:  {format_timeline(t.after)}")
+        return "\n".join(lines)
+
+
 def _passages(g: nx.DiGraph, edges: Iterable[tuple[str, str]]) -> tuple[str, ...]:
     return tuple(g.edges[u, v]["passage"] for u, v in edges)
 
 
 def _sign(g: nx.DiGraph, edges: Iterable[tuple[str, str]]) -> Sign:
     return prod(g.edges[u, v]["sign"] for u, v in edges)  # type: ignore[return-value]
+
+
+def _delay(g: nx.DiGraph, edges: Iterable[tuple[str, str]]) -> int:
+    return sum(g.edges[u, v]["delay"] for u, v in edges)
 
 
 def _require_node(graph: SignedGraph, node: str) -> None:
@@ -148,8 +217,17 @@ def path_signs(
     out = []
     for nodes in nx.all_simple_paths(g, source, target, cutoff=cutoff):
         edges = list(zip(nodes, nodes[1:]))
-        out.append(SignedPath(nodes=tuple(nodes), sign=_sign(g, edges), passages=_passages(g, edges)))
+        out.append(
+            SignedPath(
+                nodes=tuple(nodes), sign=_sign(g, edges), passages=_passages(g, edges), delay=_delay(g, edges)
+            )
+        )
     return sorted(out, key=lambda p: (len(p.nodes), p.nodes))
+
+
+def arrived(paths: Iterable[SignedPath], time: int) -> list[SignedPath]:
+    """The paths whose effect has arrived by ``time`` (delay <= time)."""
+    return [p for p in paths if p.delay <= time]
 
 
 def net_effect(paths: Iterable[SignedPath]) -> NetEffect:
@@ -172,17 +250,82 @@ def cycles(graph: SignedGraph) -> list[Cycle]:
         nodes = tuple(raw[i:] + raw[:i])
         ring = nodes + nodes[:1]
         edges = list(zip(ring, ring[1:]))
-        out.append(Cycle(nodes=nodes, sign=_sign(g, edges), passages=_passages(g, edges)))
+        out.append(
+            Cycle(nodes=nodes, sign=_sign(g, edges), passages=_passages(g, edges), delay=_delay(g, edges))
+        )
     return sorted(out, key=lambda c: (len(c.nodes), c.nodes))
 
 
 def cycles_dataframe(graph: SignedGraph) -> pd.DataFrame:
     return pd.DataFrame(
         [
-            {"nodes": " -> ".join(c.nodes), "length": len(c.nodes), "sign": c.sign, "polarity": str(c.polarity)}
+            {
+                "nodes": " -> ".join(c.nodes),
+                "length": len(c.nodes),
+                "sign": c.sign,
+                "polarity": str(c.polarity),
+                "delay": c.delay,
+            }
             for c in cycles(graph)
         ],
-        columns=["nodes", "length", "sign", "polarity"],
+        columns=["nodes", "length", "sign", "polarity", "delay"],
+    )
+
+
+def effect_timeline(
+    graph: SignedGraph, source: str, target: str, cutoff: int | None = None
+) -> list[EffectStep]:
+    """Net effect of ``source`` on ``target`` over time: one step per distinct path delay.
+
+    Each step holds from its ``time`` until the next step's; the last step is the steady
+    state (equal to :func:`net_effect` over all paths). Empty when there is no path.
+    """
+    paths = path_signs(graph, source, target, cutoff)
+    return [
+        EffectStep(time=t, effect=net_effect(arrived(paths, t)), n_paths=len(arrived(paths, t)))
+        for t in sorted({p.delay for p in paths})
+    ]
+
+
+def effect_at(graph: SignedGraph, source: str, target: str, time: int, cutoff: int | None = None) -> NetEffect:
+    """Net effect of ``source`` on ``target`` counting only paths arrived by ``time``."""
+    return net_effect(arrived(path_signs(graph, source, target, cutoff), time))
+
+
+def _affected_pairs(graph: SignedGraph, source: str, target: str) -> list[tuple[str, str]]:
+    """Pairs (a, b) that may have a path through ``source -> target``: a ->* source, target ->* b."""
+    g = graph.to_networkx()
+    starts = sorted(nx.ancestors(g, source) | {source})
+    ends = sorted(nx.descendants(g, target) | {target})
+    return [(a, b) for a in starts for b in ends if a != b]
+
+
+def delay_report(graph: SignedGraph, source: str, target: str, extra: int) -> DelayReport:
+    """Report timing changes caused by adding ``extra`` time steps to one edge's delay."""
+    old = graph.edge(source, target)
+    delayed = graph.with_delayed_edge(source, target, extra)
+    edge = (source, target)
+
+    after_cycles = {c.nodes: c for c in cycles(delayed)}
+    cycle_changes = tuple(
+        CycleDelayChange(nodes=c.nodes, before=c.delay, after=after_cycles[c.nodes].delay)
+        for c in cycles(graph)
+        if edge in c.edges
+    )
+    timeline_changes = []
+    for a, b in _affected_pairs(graph, source, target):
+        if not any(edge in p.edges for p in path_signs(graph, a, b)):
+            continue
+        before, after = effect_timeline(graph, a, b), effect_timeline(delayed, a, b)
+        if before != after:
+            timeline_changes.append(TimelineChange(source=a, target=b, before=tuple(before), after=tuple(after)))
+    return DelayReport(
+        source=source,
+        target=target,
+        old_delay=old.delay,
+        new_delay=old.delay + extra,
+        cycle_changes=cycle_changes,
+        timeline_changes=tuple(timeline_changes),
     )
 
 
@@ -199,32 +342,25 @@ def flip_report(graph: SignedGraph, source: str, target: str) -> FlipReport:
         if edge in c.edges
     )
 
-    # Only pairs (a, b) with a ->* source and target ->* b can have a path using the edge.
-    g = graph.to_networkx()
-    starts = sorted(nx.ancestors(g, source) | {source})
-    ends = sorted(nx.descendants(g, target) | {target})
     effect_changes = []
-    for a in starts:
-        for b in ends:
-            if a == b:
-                continue
-            before = path_signs(graph, a, b)
-            through = sum(edge in p.edges for p in before)
-            if through == 0:
-                continue
-            after = path_signs(flipped, a, b)
-            e_before, e_after = net_effect(before), net_effect(after)
-            if e_before != e_after:
-                effect_changes.append(
-                    EffectChange(
-                        source=a,
-                        target=b,
-                        before=e_before,
-                        after=e_after,
-                        paths_through_edge=through,
-                        total_paths=len(before),
-                    )
+    for a, b in _affected_pairs(graph, source, target):
+        before = path_signs(graph, a, b)
+        through = sum(edge in p.edges for p in before)
+        if through == 0:
+            continue
+        after = path_signs(flipped, a, b)
+        e_before, e_after = net_effect(before), net_effect(after)
+        if e_before != e_after:
+            effect_changes.append(
+                EffectChange(
+                    source=a,
+                    target=b,
+                    before=e_before,
+                    after=e_after,
+                    paths_through_edge=through,
+                    total_paths=len(before),
                 )
+            )
 
     return FlipReport(
         source=source,

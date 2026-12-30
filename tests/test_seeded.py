@@ -1,8 +1,20 @@
 import pytest
 
-from signedgraph import NetEffect, cycles, flip_report, net_effect, path_signs, seeded_toy_graph, toy_graph
+from signedgraph import (
+    NetEffect,
+    cycles,
+    delay_report,
+    effect_timeline,
+    net_effect,
+    path_signs,
+    seeded_toy_graph,
+    toy_graph,
+)
 
-NEW_NODES = {"improved_seed", "grain_quality", "farm_gate_price", "premium_supply", "premium_price"}
+NEW_NODES = {
+    "improved_seed", "seed_adoption", "adopter_yield", "adopter_quality",
+    "adopter_price", "adopter_income", "premium_supply", "premium_price",
+}
 
 
 @pytest.fixture
@@ -10,10 +22,16 @@ def g():
     return seeded_toy_graph()
 
 
+def _steps(graph, a, b):
+    return [(s.time, s.effect, s.n_paths) for s in effect_timeline(graph, a, b)]
+
+
 def test_seed_extends_baseline():
     base, seeded = toy_graph(), seeded_toy_graph()
     assert set(base.edges) < set(seeded.edges)
     assert {n.id for n in seeded.nodes} - {n.id for n in base.nodes} == NEW_NODES
+    assert seeded.time_unit == "season"
+    assert all(e.worth is not None for e in seeded.edges)
 
 
 def test_seed_adds_no_loops(g):
@@ -29,66 +47,48 @@ def test_seed_leaves_baseline_effects_unchanged(g):
                 assert net_effect(path_signs(g, a, b)) is net_effect(path_signs(base, a, b))
 
 
-def test_quality_on_farm_gate_price_is_mixed(g):
-    paths = path_signs(g, "grain_quality", "farm_gate_price")
-    assert [(p.nodes, p.sign) for p in paths] == [
-        (("grain_quality", "farm_gate_price"), 1),
-        (("grain_quality", "premium_supply", "premium_price", "farm_gate_price"), -1),
+def test_adopter_income_paths(g):
+    assert [(p.nodes, p.sign, p.delay) for p in path_signs(g, "improved_seed", "adopter_income")] == [
+        (("improved_seed", "adopter_yield", "adopter_income"), 1, 1),
+        (("improved_seed", "adopter_quality", "adopter_price", "adopter_income"), 1, 1),
+        (("improved_seed", "seed_adoption", "crop_yield", "food_price", "adopter_price", "adopter_income"), -1, 2),
+        (("improved_seed", "seed_adoption", "premium_supply", "premium_price", "adopter_price", "adopter_income"), -1, 2),
     ]
-    assert net_effect(paths) is NetEffect.MIXED
 
 
-def test_seed_on_food_price_is_mixed(g):
-    paths = path_signs(g, "improved_seed", "food_price")
-    assert [(p.nodes, p.sign) for p in paths] == [
-        (("improved_seed", "crop_yield", "food_price"), -1),
-        (
-            ("improved_seed", "grain_quality", "farm_gate_price", "farm_income",
-             "fertiliser_use", "crop_yield", "food_price"),
-            -1,
-        ),
-        (
-            ("improved_seed", "grain_quality", "premium_supply", "premium_price",
-             "farm_gate_price", "farm_income", "fertiliser_use", "crop_yield", "food_price"),
-            1,
-        ),
+def test_adopters_gain_first_then_gains_erode(g):
+    assert _steps(g, "improved_seed", "adopter_income") == [
+        (1, NetEffect.POSITIVE, 2),
+        (2, NetEffect.MIXED, 4),
     ]
-    assert net_effect(paths) is NetEffect.MIXED
+    assert _steps(g, "improved_seed", "adopter_price") == [
+        (1, NetEffect.POSITIVE, 1),
+        (2, NetEffect.MIXED, 3),
+    ]
 
 
 @pytest.mark.parametrize(
-    "source, target, expected",
+    "target, expected",
     [
-        ("improved_seed", "grain_quality", NetEffect.POSITIVE),
-        ("improved_seed", "premium_supply", NetEffect.POSITIVE),
-        ("improved_seed", "premium_price", NetEffect.NEGATIVE),
-        ("improved_seed", "farm_gate_price", NetEffect.MIXED),
-        ("improved_seed", "crop_yield", NetEffect.MIXED),
-        ("improved_seed", "hunger", NetEffect.MIXED),
-        ("improved_seed", "rainfall", NetEffect.NONE),
-        ("grain_quality", "farm_income", NetEffect.MIXED),
-        ("grain_quality", "hunger", NetEffect.MIXED),
-        ("premium_price", "farm_income", NetEffect.POSITIVE),
-        ("premium_supply", "farm_gate_price", NetEffect.NEGATIVE),
+        ("hunger", [(2, NetEffect.NEGATIVE, 1)]),
+        ("farm_income", [(2, NetEffect.NEGATIVE, 1)]),
+        ("food_price", [(2, NetEffect.NEGATIVE, 1)]),
+        ("crop_yield", [(2, NetEffect.POSITIVE, 1)]),
+        ("premium_price", [(2, NetEffect.NEGATIVE, 1)]),
+        ("rainfall", []),
     ],
 )
-def test_seed_effects(g, source, target, expected):
-    assert net_effect(path_signs(g, source, target)) is expected
+def test_spread_effects_arrive_with_adoption(g, target, expected):
+    assert _steps(g, "improved_seed", target) == expected
 
 
-def test_without_premium_pass_through_quality_clearly_helps_farmers(g):
-    # If farmers' price did not track the premium price (e.g. fixed contracts).
-    cut = g.model_copy(
-        update={"edges": tuple(e for e in g.edges if e.key != ("premium_price", "farm_gate_price"))}
-    )
-    for target in ["farm_gate_price", "farm_income", "fertiliser_use", "crop_yield"]:
-        assert net_effect(path_signs(cut, "grain_quality", target)) is NetEffect.POSITIVE
-    assert net_effect(path_signs(cut, "grain_quality", "hunger")) is NetEffect.NEGATIVE
-
-
-def test_flip_premium_pass_through(g):
-    report = flip_report(g, "premium_price", "farm_gate_price")
+def test_breeders_rights_lengthen_window_and_postpone_hunger_relief(g):
+    report = delay_report(g, "improved_seed", "seed_adoption", 4)
+    changes = {(c.source, c.target): c for c in report.timeline_changes}
+    income = changes[("improved_seed", "adopter_income")]
+    assert [(s.time, s.effect) for s in income.after] == [(1, NetEffect.POSITIVE), (6, NetEffect.MIXED)]
+    hunger = changes[("improved_seed", "hunger")]
+    assert [(s.time, s.effect) for s in hunger.after] == [(6, NetEffect.NEGATIVE)]
     assert report.cycle_changes == ()
-    changes = {(c.source, c.target): (c.before, c.after) for c in report.effect_changes}
-    assert changes[("grain_quality", "farm_gate_price")] == (NetEffect.MIXED, NetEffect.POSITIVE)
-    assert changes[("improved_seed", "hunger")] == (NetEffect.MIXED, NetEffect.NEGATIVE)
+    # Only the seed's own effects change: no other node reaches the delayed edge.
+    assert {c.source for c in report.timeline_changes} == {"improved_seed"}

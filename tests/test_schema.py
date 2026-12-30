@@ -65,9 +65,11 @@ def test_node_without_label_round_trips_through_networkx():
 def test_dataframe_round_trip():
     g = toy_graph()
     df = g.edges_dataframe()
-    assert list(df.columns) == ["source", "target", "sign", "passage", "citation"]
+    assert list(df.columns) == [
+        "source", "target", "sign", "passage", "citation", "delay", "worth", "log_worth_se"
+    ]
     assert len(df) == len(g.edges)
-    rebuilt = SignedGraph.from_edges_dataframe(df, nodes=list(g.nodes))
+    rebuilt = SignedGraph.from_edges_dataframe(df, nodes=list(g.nodes), time_unit=g.time_unit)
     assert rebuilt == g
 
 
@@ -76,3 +78,38 @@ def test_dataframe_creates_missing_nodes_and_handles_nan_citation():
     g = SignedGraph.from_edges_dataframe(df)
     assert {n.id for n in g.nodes} == {"x", "y"}
     assert g.edge("x", "y").citation is None
+
+
+def test_delay_and_worth_defaults_and_validation():
+    e = _edge()
+    assert (e.delay, e.worth, e.log_worth_se) == (0, None, None)
+    with pytest.raises(ValidationError):
+        _edge().updated(delay=-1)
+    for bad in (0, -1.0):
+        with pytest.raises(ValidationError):
+            SignedEdge(source="a", target="b", sign=1, passage="p", worth=bad)
+    with pytest.raises(ValidationError):
+        SignedEdge(source="a", target="b", sign=1, passage="p", log_worth_se=-0.1)
+
+
+def test_with_delayed_edge_adds_and_validates():
+    g = toy_graph()
+    later = g.with_delayed_edge("crop_yield", "food_price", 3)
+    assert later.edge("crop_yield", "food_price").delay == 3
+    assert g.edge("crop_yield", "food_price").delay == 0
+    with pytest.raises(ValidationError):
+        g.with_delayed_edge("crop_yield", "food_price", -1)
+
+
+def test_networkx_round_trip_keeps_timing_and_worth():
+    g = toy_graph().with_delayed_edge("rainfall", "flooding", 2)
+    rebuilt = SignedGraph.from_networkx(g.to_networkx())
+    assert rebuilt.time_unit == "season"
+    assert rebuilt.edge("rainfall", "flooding").delay == 2
+    assert rebuilt.edge("flooding", "hunger").worth == 0.5
+
+
+def test_dataframe_without_timing_columns_uses_defaults():
+    df = pd.DataFrame([{"source": "x", "target": "y", "sign": 1, "passage": "x raises y", "delay": float("nan")}])
+    e = SignedGraph.from_edges_dataframe(df).edge("x", "y")
+    assert (e.delay, e.worth) == (0, None)
