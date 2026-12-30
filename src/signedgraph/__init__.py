@@ -23,7 +23,19 @@ from signedgraph.analysis import (
     net_effect,
     path_signs,
 )
-from signedgraph.schema import Node, Sign, SignedEdge, SignedGraph
+from signedgraph.claims import (
+    Claim,
+    Conflict,
+    PassageCheck,
+    build_graph,
+    check_passages,
+    claims_dataframe,
+    claims_for_edge,
+    claims_from_dataframe,
+    conflicts,
+    rename_nodes,
+)
+from signedgraph.schema import Node, Origin, Sign, SignedEdge, SignedGraph
 from signedgraph.strength import (
     EffectProbability,
     net_effect_probability,
@@ -34,6 +46,8 @@ from signedgraph.strength import (
 from signedgraph.toy import seeded_toy_graph, toy_graph
 
 __all__ = [
+    "Claim",
+    "Conflict",
     "Cycle",
     "CycleChange",
     "CycleDelayChange",
@@ -44,6 +58,8 @@ __all__ = [
     "FlipReport",
     "NetEffect",
     "Node",
+    "Origin",
+    "PassageCheck",
     "Polarity",
     "Sign",
     "SignedEdge",
@@ -51,6 +67,12 @@ __all__ = [
     "SignedPath",
     "TimelineChange",
     "arrived",
+    "build_graph",
+    "check_passages",
+    "claims_dataframe",
+    "claims_for_edge",
+    "claims_from_dataframe",
+    "conflicts",
     "cycles",
     "cycles_dataframe",
     "delay_report",
@@ -63,6 +85,7 @@ __all__ = [
     "path_signs",
     "probabilities_dataframe",
     "probability_timeline",
+    "rename_nodes",
     "seeded_toy_graph",
     "toy_graph",
     "worths_from_tricot",

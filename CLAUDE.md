@@ -19,6 +19,7 @@ the system's behaviour when one claim (edge sign) is reversed.
 | Module | Purpose |
 |---|---|
 | `schema.py` | Pydantic models `Node`, `SignedEdge`, `SignedGraph`; networkx and pandas conversion |
+| `claims.py` | Evidence layer: `Claim`s from literature and experts, `check_passages`, `rename_nodes`, `conflicts`, `build_graph` |
 | `analysis.py` | `path_signs`, `net_effect`, `cycles`, `cycles_dataframe`, `flip_report`; timing: `effect_timeline`, `effect_at`, `delay_report` |
 | `strength.py` | Plackett-Luce edge worths: `net_effect_probability`, `probability_timeline`, `worths_from_tricot` |
 | `viz.py` | pyvis rendering (`to_pyvis`, `write_html`) |
@@ -28,7 +29,7 @@ the system's behaviour when one claim (edge sign) is reversed.
 
 - **`SignedGraph` is the source of truth.** It is an immutable pydantic model; networkx
   graphs are derived views (`to_networkx()`), built on demand and never stored.
-- **Edges**: `SignedEdge(source, target, sign, passage, citation=None, delay=0, worth=None, log_worth_se=None)`.
+- **Edges**: `SignedEdge(source, target, sign, passage, citation=None, origin="hypothesis", delay=0, worth=None, log_worth_se=None)`.
   - `source` / `target` are **node ids** (graph endpoints), not bibliographic sources.
   - `sign` is exactly `+1` or `-1` (`Sign = Literal[1, -1]`). `+1`: more source → more
     target. `-1`: more source → less target. No zero. Strength never goes in the sign.
@@ -39,6 +40,11 @@ the system's behaviour when one claim (edge sign) is reversed.
     them with `worths_from_tricot`. `log_worth_se` is the standard error of `log(worth)`.
   - `passage` is required and non-empty: the verbatim text the claim was taken from.
     Never invent or paraphrase passages; bibliographic info goes in `citation`.
+  - `origin` is `literature`, `expert` or `hypothesis` (the default: untested, including all
+    toy edges). An expert's own words (transcript or written reasons) are the passage, with a
+    citation such as `"expert elicitation, E07, 2027-01"`.
+- **Nodes**: `Node(id, label=None, kind=None)`; `kind` is a free-form type (`supply`,
+  `price`, `income`, `welfare`, `policy`, ...) used by pattern roles.
 - **Graph invariants** (enforced by a validator): unique node ids, every edge endpoint is
   a declared node, at most one edge per ordered pair, no self-loops. Contradictory claims
   about the same pair must be resolved before building the graph, not stored as two edges.
@@ -49,6 +55,20 @@ the system's behaviour when one claim (edge sign) is reversed.
 - In networkx views, edge attributes are the edge fields other than `source`/`target`;
   node attribute is `label`; graph attribute is `time_unit`.
 - Node ids are `snake_case` strings; `label` is optional human-readable text.
+
+## Evidence conventions (claims)
+
+- Data come from literature and expert elicitation as `Claim`s (many per node pair), never
+  straight into edges. Order: `check_passages` against the cited documents (passages must
+  occur verbatim after whitespace/quote normalisation), `rename_nodes` to merge synonyms,
+  `conflicts`, then `build_graph`.
+- Conflicting signs are not averaged: `build_graph` refuses until each conflict has a
+  resolution (the sign to keep, or `"drop"`). Contradictions are usually context: prefer
+  splitting a node and renaming the claims.
+- The edge takes passage, citation and origin from the best-ranked claim (literature >
+  expert > hypothesis, then citation); its delay is the lower median of claimed delays.
+  The claims stay the record: `claims_for_edge`. Store claims as a table
+  (`claims_dataframe` / `claims_from_dataframe`).
 
 ## Analysis conventions
 

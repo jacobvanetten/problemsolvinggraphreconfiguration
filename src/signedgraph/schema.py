@@ -14,15 +14,21 @@ import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Sign = Literal[1, -1]
+Origin = Literal["literature", "expert", "hypothesis"]
 
 
 class Node(BaseModel):
-    """A concept in the graph. ``id`` is the stable key; ``label`` is for display."""
+    """A concept in the graph. ``id`` is the stable key; ``label`` is for display.
+
+    ``kind`` is an optional free-form type (e.g. ``"supply"``, ``"price"``, ``"income"``)
+    that solution patterns use to match roles; see ``signedgraph.patterns``.
+    """
 
     model_config = ConfigDict(frozen=True)
 
     id: str = Field(min_length=1)
     label: str | None = None
+    kind: str | None = None
 
     @property
     def display(self) -> str:
@@ -47,6 +53,7 @@ class SignedEdge(BaseModel):
     sign: Sign
     passage: str = Field(min_length=1)
     citation: str | None = None
+    origin: Origin = "hypothesis"
     delay: int = Field(default=0, ge=0)
     worth: float | None = Field(default=None, gt=0)
     log_worth_se: float | None = Field(default=None, ge=0)
@@ -118,14 +125,14 @@ class SignedGraph(BaseModel):
         ``delay``, ``worth``, ``log_worth_se``; graph attribute ``time_unit``."""
         g = nx.DiGraph(time_unit=self.time_unit)
         for n in self.nodes:
-            g.add_node(n.id, label=n.label)
+            g.add_node(n.id, label=n.label, kind=n.kind)
         for e in self.edges:
             g.add_edge(e.source, e.target, **e.model_dump(exclude={"source", "target"}))
         return g
 
     @classmethod
     def from_networkx(cls, g: nx.DiGraph) -> SignedGraph:
-        nodes = tuple(Node(id=str(n), label=d.get("label")) for n, d in g.nodes(data=True))
+        nodes = tuple(Node(id=str(n), label=d.get("label"), kind=d.get("kind")) for n, d in g.nodes(data=True))
         edges = tuple(
             SignedEdge(
                 source=str(u),
@@ -133,6 +140,7 @@ class SignedGraph(BaseModel):
                 sign=d["sign"],
                 passage=d["passage"],
                 citation=d.get("citation"),
+                origin=d.get("origin", "hypothesis"),
                 delay=d.get("delay", 0),
                 worth=d.get("worth"),
                 log_worth_se=d.get("log_worth_se"),

@@ -66,7 +66,7 @@ def test_dataframe_round_trip():
     g = toy_graph()
     df = g.edges_dataframe()
     assert list(df.columns) == [
-        "source", "target", "sign", "passage", "citation", "delay", "worth", "log_worth_se"
+        "source", "target", "sign", "passage", "citation", "origin", "delay", "worth", "log_worth_se"
     ]
     assert len(df) == len(g.edges)
     rebuilt = SignedGraph.from_edges_dataframe(df, nodes=list(g.nodes), time_unit=g.time_unit)
