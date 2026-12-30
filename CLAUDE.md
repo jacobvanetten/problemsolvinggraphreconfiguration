@@ -137,8 +137,15 @@ the system's behaviour when one claim (edge sign) is reversed.
   checks steady-state net effects (timelines included), plus loops created or removed (a
   loop whose sign changes counts as both).
 - A `Pattern` = `Motif` (roles, each limited to node kinds or `None`, and signed edges) +
-  `Remedy` templates (`{role}` / `{param}` placeholders) + `sources`. Matching is subgraph
-  monomorphism on signs and kinds, so typed roles need `Node.kind` set.
+  `Remedy` templates (`{role}` / `{param}` placeholders) + `sources`. Roles match on kinds,
+  so typed roles need `Node.kind` set.
+- `find_patterns(graph, max_length=k)`: each motif link matches a simple path of 1..k edges
+  whose sign product is the link's sign (default k=1: direct edges). Path interiors avoid
+  role nodes and are disjoint between links. Each role assignment × path choice is its own
+  `Match` (`roles`, `links`); expect several readings of one structure, and list them in
+  tests by hand.
+- A remedy op on a motif link (`{"op": "remove_edge", "link": "a->b", "at": "first"|"last"}`)
+  acts on one edge of the matched path; override with `compile_remedy(..., link_edges=...)`.
 - Library text is our own summary of the cited sources, never a quotation. Edges added by
   a remedy are `origin="hypothesis"`, with the remedy description as passage and citation
   `"pattern library: <pattern>/<remedy>"`; they need evidence before they count.
