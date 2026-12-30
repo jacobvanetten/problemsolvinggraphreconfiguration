@@ -49,7 +49,7 @@ from signedgraph.strength import (
     probability_timeline,
     worths_from_tricot,
 )
-from signedgraph.toy import seeded_toy_graph, toy_graph
+from signedgraph.toy import pest_toy_graph, seeded_toy_graph, toy_graph
 
 __all__ = [
     "ELICITATION_CRITERION",
@@ -108,6 +108,7 @@ __all__ = [
     "probabilities_dataframe",
     "probability_timeline",
     "rename_nodes",
+    "pest_toy_graph",
     "seeded_toy_graph",
     "toy_graph",
     "worths_from_tricot",

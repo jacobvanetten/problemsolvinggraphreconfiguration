@@ -25,7 +25,7 @@ the system's behaviour when one claim (edge sign) is reversed.
 | `edits.py` | Dict edits (`apply_edits`) and `evaluate_edits`: goals before/after, loops added/removed |
 | `patterns.py` | Solution-pattern library (`LIBRARY`): motifs with typed roles, `find_patterns`, remedies via `compile_remedy` |
 | `viz.py` | pyvis rendering (`to_pyvis`, `write_html`) |
-| `toy.py` | `toy_graph()` — the small reference graph; `seeded_toy_graph()` — the same plus an improved seed, its spread (`seed_adoption`), and actors: early adopters, the breeder (with a `breeders_rights` lever and an innovation loop) and consumers |
+| `toy.py` | `toy_graph()` — the small reference graph; `seeded_toy_graph()` — the same plus an improved seed, its spread (`seed_adoption`), and actors: early adopters, the breeder (with a `breeders_rights` lever and an innovation loop) and consumers; `pest_toy_graph()` — pests, spraying, IPM and soil fertility, with one match of each system archetype |
 
 ## Schema conventions
 
@@ -152,7 +152,8 @@ the system's behaviour when one claim (edge sign) is reversed.
 - The library: `treadmill` (Cochrane 1958; remedies `price_floor`, `new_market`,
   `exclusivity`, `supply_management`, `value_addition`) and the archetypes
   `fixes_that_fail`, `shifting_the_burden`, `limits_to_growth` (Senge 1990; Kim & Anderson
-  1998). New patterns get tests on a small hand-built graph that contains the motif.
+  1998). New patterns get tests on a small hand-built graph that contains the motif;
+  `pest_toy_graph()` is the worked case for the archetypes.
 
 ## Visualisation
 
@@ -162,7 +163,7 @@ width grows with worth. Generated `.html` files are git-ignored.
 
 ## Tests
 
-- Tests use `toy_graph()` and `seeded_toy_graph()`; their structure, delays and
+- Tests use `toy_graph()`, `seeded_toy_graph()` and `pest_toy_graph()`; their structure, delays and
   illustrative worths are documented in `toy.py`. The baseline has one
   reinforcing loop (via hunger/labour), one balancing loop (via farm income/fertiliser),
   and a mixed effect of `rainfall` on `hunger`. If you change it, update the expected

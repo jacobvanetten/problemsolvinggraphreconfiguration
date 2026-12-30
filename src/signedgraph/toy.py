@@ -47,6 +47,22 @@ edge has ``origin="hypothesis"``. Worths are relative to an anchor link of worth
 (proportional pass-through). Node kinds (``KINDS``) let solution patterns match: the
 supply treadmill occurs three times (bulk grain to farmers and to adopters, premium
 grain to adopters).
+
+``pest_toy_graph()`` is a separate case, built so that each system archetype in the
+pattern library matches once on direct links (delays in seasons, in brackets):
+
+    pest_damage -[+]-> spraying -[-]-> pest_damage                   (balancing: the fix)
+    spraying -[+](3)-> pest_resistance -[+]-> pest_damage            (fixes that fail)
+    pest_damage -[+]-> ipm_adoption -[-](2)-> pest_damage            (the fundamental solution)
+    spraying -[+]-> enemy_mortality -[-]-> ipm_adoption              (shifting the burden)
+    pest_damage -[-]-> crop_yield
+    crop_yield -[+]-> fertiliser_use -[+]-> crop_yield               (reinforcing growth)
+    crop_yield -[+]-> nutrient_mining -[-](2)-> crop_yield           (limits to growth)
+
+Spraying works at once but fails later: its effect on ``pest_damage`` is negative at
+t=0 and mixed from t=2 (natural enemies lost, so integrated pest management, IPM, works
+less) and t=3 (resistance). The archetypes overlap at spraying, so no single remedy
+fixes it. It has six cycles, three of each polarity, and no treadmill (no price node).
 """
 
 from signedgraph.schema import Node, SignedEdge, SignedGraph
@@ -104,6 +120,24 @@ _ACTOR_EDGES = [
      "With more of the better grain in the shops, better bread reached most tables."),
 ]
 
+_PEST_EDGES = [
+    ("pest_damage", "spraying", 1, 1.0, 0, "As the infestation worsened, farmers sprayed more often."),
+    ("spraying", "pest_damage", -1, 2.0, 0, "Fields sprayed that week lost far fewer plants to the pest."),
+    ("spraying", "pest_resistance", 1, 0.5, 3,
+     "After three seasons of heavy spraying the pest no longer died at the usual dose."),
+    ("pest_resistance", "pest_damage", 1, 1.0, 0, "Resistant populations stripped the crop despite treatment."),
+    ("spraying", "enemy_mortality", 1, 1.0, 0, "The spray killed the wasps and beetles that prey on the pest."),
+    ("enemy_mortality", "ipm_adoption", -1, 0.7, 0,
+     "Without natural enemies in the fields, the integrated methods stopped working and farmers gave them up."),
+    ("pest_damage", "ipm_adoption", 1, 0.5, 0, "Heavy losses drew farmers to the field schools on integrated pest management."),
+    ("ipm_adoption", "pest_damage", -1, 1.0, 2,
+     "Two seasons after the field schools, trained farmers' fields had much less damage."),
+    ("pest_damage", "crop_yield", -1, 1.0, 0, "Where the pest spread, yields fell by a third."),
+    ("crop_yield", "fertiliser_use", 1, 0.7, 0, "A good harvest left farmers cash for more fertiliser."),
+    ("crop_yield", "nutrient_mining", 1, 1.0, 0, "Each bigger harvest carried more nutrients off the fields."),
+    ("nutrient_mining", "crop_yield", -1, 0.7, 2,
+     "Two seasons on, the depleted soils yielded less whatever was applied."),
+]
 
 # Node kinds, used by solution-pattern roles (signedgraph.patterns).
 KINDS = {
@@ -115,6 +149,8 @@ KINDS = {
     "labour_productivity": "input", "fertiliser_use": "input",
     "improved_seed": "innovation", "seed_adoption": "adoption", "adopter_quality": "quality",
     "breeders_rights": "policy", "breeding_investment": "investment",
+    "pest_damage": "damage", "pest_resistance": "biology", "enemy_mortality": "biology",
+    "spraying": "practice", "ipm_adoption": "practice", "nutrient_mining": "soil",
 }
 
 
@@ -137,3 +173,9 @@ def toy_graph() -> SignedGraph:
 def seeded_toy_graph() -> SignedGraph:
     """``toy_graph()`` plus an improved seed, its early adopters, the breeder and consumers."""
     return _build(_EDGES + _SEED_EDGES + _ACTOR_EDGES)
+
+
+def pest_toy_graph() -> SignedGraph:
+    """Pests, spraying, IPM and soil fertility: one match of each system archetype."""
+    # fertiliser_use -> crop_yield reuses the baseline passage.
+    return _build(_PEST_EDGES + [e for e in _EDGES if e[:2] == ("fertiliser_use", "crop_yield")])
