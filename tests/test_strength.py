@@ -143,3 +143,6 @@ def test_seeded_scenario_probabilities():
     protected = g.with_delayed_edge("improved_seed", "seed_adoption", 4)
     assert net_effect_probability(protected, "improved_seed", "adopter_income", time=5).p_positive_total == 1.0
     assert net_effect_probability(g, "improved_seed", "hunger").p_positive_total == 0.0
+    # Rights hurt consumers for sure until reinvested royalties pay off (t=7).
+    assert net_effect_probability(g, "breeders_rights", "consumer_welfare", time=6).p_positive_total == 0.0
+    assert 0.0 < net_effect_probability(g, "breeders_rights", "consumer_welfare").p_positive_total < 1.0

@@ -22,7 +22,7 @@ the system's behaviour when one claim (edge sign) is reversed.
 | `analysis.py` | `path_signs`, `net_effect`, `cycles`, `cycles_dataframe`, `flip_report`; timing: `effect_timeline`, `effect_at`, `delay_report` |
 | `strength.py` | Plackett-Luce edge worths: `net_effect_probability`, `probability_timeline`, `worths_from_tricot` |
 | `viz.py` | pyvis rendering (`to_pyvis`, `write_html`) |
-| `toy.py` | `toy_graph()` — the small reference graph; `seeded_toy_graph()` — the same plus an improved seed, its spread (`seed_adoption`) and early adopters as a separate actor |
+| `toy.py` | `toy_graph()` — the small reference graph; `seeded_toy_graph()` — the same plus an improved seed, its spread (`seed_adoption`), and actors: early adopters, the breeder (with a `breeders_rights` lever and an innovation loop) and consumers |
 
 ## Schema conventions
 

@@ -22,10 +22,25 @@ spread erodes their gains through two price routes (delays in seasons, in bracke
 
 Early adopters are too few to move prices themselves, so only the spread feeds supply.
 The seed's effect on ``adopter_income`` is positive from t=1 and mixed from t=2; on
-``hunger`` it is negative from t=2. Breeders' rights or patents that slow the spread are
-modelled as extra delay on ``improved_seed -> seed_adoption`` (see ``delay_report``):
-they lengthen the adopters' exclusive window and postpone the fall in hunger. The new
-nodes add no loops and change no baseline effects.
+``hunger`` it is negative from t=2.
+
+Two more actors complete the picture. The **breeder** earns from seed sales and the
+spread, and reinvests royalties in breeding, which yields better varieties four seasons
+later (a reinforcing innovation loop). **Consumers** gain from cheaper grain and from more
+premium grain on sale. ``breeders_rights`` is a policy lever for the *strength* of
+protection: it adds royalties but slows the spread.
+
+    improved_seed -[+](1)-> breeder_income -[+](1)-> breeding_investment -[+](4)-> improved_seed
+    seed_adoption -[+]-> breeder_income
+    breeders_rights -[+]-> breeder_income,  breeders_rights -[-]-> seed_adoption
+    food_price -[-]-> consumer_welfare,  premium_price -[-]-> consumer_welfare
+    premium_supply -[+]-> consumer_welfare
+
+The *duration* of exclusivity is modelled separately, as extra delay on
+``improved_seed -> seed_adoption`` (see ``delay_report``): it lengthens the adopters'
+window and postpones the consumers' gains and the fall in hunger. Rights hurt consumers
+at once (t=0) and help them only once the reinvested royalties produce a better variety
+(mixed from t=7). The new nodes change no baseline effects.
 
 Passages, worths and delays are illustrative, not taken from a real corpus. Worths are
 relative to an anchor link of worth 1 (proportional pass-through).
@@ -69,6 +84,23 @@ _SEED_EDGES = [
      "Adopters still sold at the going market rate, plus their quality premium."),
 ]
 
+_ACTOR_EDGES = [
+    ("improved_seed", "breeder_income", 1, 1.0, 1,
+     "Sales of seed to the first growers earned the breeder its first returns on the variety."),
+    ("seed_adoption", "breeder_income", 1, 1.0, 0, "As the variety spread, more growers bought its seed from the breeder."),
+    ("breeders_rights", "breeder_income", 1, 1.5, 0,
+     "Protection let the breeder collect a royalty on every bag, farm-saved seed included."),
+    ("breeders_rights", "seed_adoption", -1, 0.5, 0, "The royalty made seed dearer, and the variety spread more slowly."),
+    ("breeder_income", "breeding_investment", 1, 1.0, 1, "Royalty income went back into the breeding programme."),
+    ("breeding_investment", "improved_seed", 1, 0.5, 4,
+     "Each new cycle of crosses took four seasons to deliver a better variety."),
+    ("food_price", "consumer_welfare", -1, 1.0, 0,
+     "When grain was dear, town households had less left for everything else."),
+    ("premium_price", "consumer_welfare", -1, 0.5, 0, "As premium flour got cheaper, more households could afford it."),
+    ("premium_supply", "consumer_welfare", 1, 0.5, 0,
+     "With more of the better grain in the shops, better bread reached most tables."),
+]
+
 
 def _build(edges: list[tuple[str, str, int, float, int, str]]) -> SignedGraph:
     ids = sorted({end for s, t, *_ in edges for end in (s, t)})
@@ -87,5 +119,5 @@ def toy_graph() -> SignedGraph:
 
 
 def seeded_toy_graph() -> SignedGraph:
-    """``toy_graph()`` plus an improved seed whose spread erodes early adopters' gains."""
-    return _build(_EDGES + _SEED_EDGES)
+    """``toy_graph()`` plus an improved seed, its early adopters, the breeder and consumers."""
+    return _build(_EDGES + _SEED_EDGES + _ACTOR_EDGES)
