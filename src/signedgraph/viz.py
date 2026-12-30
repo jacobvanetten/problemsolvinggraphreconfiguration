@@ -14,10 +14,10 @@ NEGATIVE_COLOR = "#c92a2a"
 
 def to_pyvis(graph: SignedGraph) -> Network:
     """Green edges are +1, red dashed edges are -1; hovering an edge shows its passage,
-    delay and worth. Delays appear in the label (``+ [2]``); width grows with worth."""
+    delay and worth, hovering a node its kind. Delays appear in the label (``+ [2]``); width grows with worth."""
     net = Network(directed=True, height="700px", width="100%", cdn_resources="in_line")
     for n in graph.nodes:
-        net.add_node(n.id, label=n.display)
+        net.add_node(n.id, label=n.display, title=f"kind: {n.kind}" if n.kind else n.id)
     for e in graph.edges:
         positive = e.sign == 1
         title = e.passage if e.citation is None else f"{e.passage}\n— {e.citation}"

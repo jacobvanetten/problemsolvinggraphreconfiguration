@@ -26,6 +26,13 @@ format_timeline(effect_timeline(s, "improved_seed", "adopter_income"))
 # 'positive from t=1 (2 paths), mixed from t=2 (4 paths)'
 print(delay_report(s, "improved_seed", "seed_adoption", 4).summary())   # breeders' rights
 net_effect_probability(s, "improved_seed", "adopter_income").p_positive_total
+
+# Solution patterns: find the supply treadmill, try a remedy against goals
+from signedgraph import NetEffect, find_patterns, compile_remedy, evaluate_edits
+matches = find_patterns(s)                         # 3 treadmill matches
+premium = [m for m in matches if m.roles["supply"] == "premium_supply"][0]
+edits = compile_remedy(premium, "exclusivity", driver="seed_adoption")
+print(evaluate_edits(s, edits, {("improved_seed", "adopter_income"): NetEffect.POSITIVE}).summary())
 ```
 
 See `CLAUDE.md` for schema and analysis conventions.

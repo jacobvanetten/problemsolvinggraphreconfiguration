@@ -22,6 +22,8 @@ the system's behaviour when one claim (edge sign) is reversed.
 | `claims.py` | Evidence layer: `Claim`s from literature and experts, `check_passages`, `rename_nodes`, `conflicts`, `build_graph` |
 | `analysis.py` | `path_signs`, `net_effect`, `cycles`, `cycles_dataframe`, `flip_report`; timing: `effect_timeline`, `effect_at`, `delay_report` |
 | `strength.py` | Plackett-Luce edge worths: `net_effect_probability`, `probability_timeline`; elicitation: `elicitation_units`, `calibrate_anchors`, `worths_from_tricot` |
+| `edits.py` | Dict edits (`apply_edits`) and `evaluate_edits`: goals before/after, loops added/removed |
+| `patterns.py` | Solution-pattern library (`LIBRARY`): motifs with typed roles, `find_patterns`, remedies via `compile_remedy` |
 | `viz.py` | pyvis rendering (`to_pyvis`, `write_html`) |
 | `toy.py` | `toy_graph()` — the small reference graph; `seeded_toy_graph()` — the same plus an improved seed, its spread (`seed_adoption`), and actors: early adopters, the breeder (with a `breeders_rights` lever and an innovation loop) and consumers |
 
@@ -124,6 +126,26 @@ the system's behaviour when one claim (edge sign) is reversed.
   Tests of probabilities use exact properties (Plackett-Luce pairwise formula, symmetry,
   certainty when all paths share a sign) or tolerances, never values copied from output.
 - Every edge on the paths used must have a worth, or a `ValueError` names the missing ones.
+
+## Edits and solution patterns
+
+- Every change to a graph for problem solving is an edit list (`{"op": ...}` dicts, ops:
+  `add_node`, `remove_node`, `add_edge`, `remove_edge`, `update_edge`, `flip_edge`,
+  `delay_edge`), mirroring `lab.toolkit.edits` but independent of it. A named remedy and
+  its hand-written edits must give the same `EditReport`.
+- `evaluate_edits(graph, edits, goals)` takes goals as `{(source, target): NetEffect}` and
+  checks steady-state net effects (timelines included), plus loops created or removed (a
+  loop whose sign changes counts as both).
+- A `Pattern` = `Motif` (roles, each limited to node kinds or `None`, and signed edges) +
+  `Remedy` templates (`{role}` / `{param}` placeholders) + `sources`. Matching is subgraph
+  monomorphism on signs and kinds, so typed roles need `Node.kind` set.
+- Library text is our own summary of the cited sources, never a quotation. Edges added by
+  a remedy are `origin="hypothesis"`, with the remedy description as passage and citation
+  `"pattern library: <pattern>/<remedy>"`; they need evidence before they count.
+- The library: `treadmill` (Cochrane 1958; remedies `price_floor`, `new_market`,
+  `exclusivity`, `supply_management`, `value_addition`) and the archetypes
+  `fixes_that_fail`, `shifting_the_burden`, `limits_to_growth` (Senge 1990; Kim & Anderson
+  1998). New patterns get tests on a small hand-built graph that contains the motif.
 
 ## Visualisation
 

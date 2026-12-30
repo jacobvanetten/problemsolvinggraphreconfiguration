@@ -42,8 +42,11 @@ window and postpones the consumers' gains and the fall in hunger. Rights hurt co
 at once (t=0) and help them only once the reinvested royalties produce a better variety
 (mixed from t=7). The new nodes change no baseline effects.
 
-Passages, worths and delays are illustrative, not taken from a real corpus. Worths are
-relative to an anchor link of worth 1 (proportional pass-through).
+Passages, worths and delays are illustrative, not taken from a real corpus, so every
+edge has ``origin="hypothesis"``. Worths are relative to an anchor link of worth 1
+(proportional pass-through). Node kinds (``KINDS``) let solution patterns match: the
+supply treadmill occurs three times (bulk grain to farmers and to adopters, premium
+grain to adopters).
 """
 
 from signedgraph.schema import Node, SignedEdge, SignedGraph
@@ -102,10 +105,23 @@ _ACTOR_EDGES = [
 ]
 
 
+# Node kinds, used by solution-pattern roles (signedgraph.patterns).
+KINDS = {
+    "rainfall": "environment", "flooding": "environment",
+    "crop_yield": "supply", "premium_supply": "supply", "adopter_yield": "supply",
+    "food_price": "price", "premium_price": "price", "adopter_price": "price",
+    "farm_income": "income", "adopter_income": "income", "breeder_income": "income",
+    "hunger": "welfare", "consumer_welfare": "welfare",
+    "labour_productivity": "input", "fertiliser_use": "input",
+    "improved_seed": "innovation", "seed_adoption": "adoption", "adopter_quality": "quality",
+    "breeders_rights": "policy", "breeding_investment": "investment",
+}
+
+
 def _build(edges: list[tuple[str, str, int, float, int, str]]) -> SignedGraph:
     ids = sorted({end for s, t, *_ in edges for end in (s, t)})
     return SignedGraph(
-        nodes=tuple(Node(id=i, label=i.replace("_", " ")) for i in ids),
+        nodes=tuple(Node(id=i, label=i.replace("_", " "), kind=KINDS.get(i)) for i in ids),
         edges=tuple(
             SignedEdge(source=s, target=t, sign=sign, worth=w, delay=d, passage=p, citation="toy corpus")
             for s, t, sign, w, d, p in edges
