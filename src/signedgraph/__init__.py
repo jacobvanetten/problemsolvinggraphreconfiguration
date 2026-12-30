@@ -37,7 +37,11 @@ from signedgraph.claims import (
 )
 from signedgraph.schema import Node, Origin, Sign, SignedEdge, SignedGraph
 from signedgraph.strength import (
+    ELICITATION_CRITERION,
+    Calibration,
     EffectProbability,
+    calibrate_anchors,
+    elicitation_units,
     net_effect_probability,
     probabilities_dataframe,
     probability_timeline,
@@ -46,6 +50,8 @@ from signedgraph.strength import (
 from signedgraph.toy import seeded_toy_graph, toy_graph
 
 __all__ = [
+    "ELICITATION_CRITERION",
+    "Calibration",
     "Claim",
     "Conflict",
     "Cycle",
@@ -68,6 +74,7 @@ __all__ = [
     "TimelineChange",
     "arrived",
     "build_graph",
+    "calibrate_anchors",
     "check_passages",
     "claims_dataframe",
     "claims_for_edge",
@@ -78,6 +85,7 @@ __all__ = [
     "delay_report",
     "effect_at",
     "effect_timeline",
+    "elicitation_units",
     "flip_report",
     "format_timeline",
     "net_effect",

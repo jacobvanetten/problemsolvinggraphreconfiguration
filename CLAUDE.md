@@ -21,7 +21,7 @@ the system's behaviour when one claim (edge sign) is reversed.
 | `schema.py` | Pydantic models `Node`, `SignedEdge`, `SignedGraph`; networkx and pandas conversion |
 | `claims.py` | Evidence layer: `Claim`s from literature and experts, `check_passages`, `rename_nodes`, `conflicts`, `build_graph` |
 | `analysis.py` | `path_signs`, `net_effect`, `cycles`, `cycles_dataframe`, `flip_report`; timing: `effect_timeline`, `effect_at`, `delay_report` |
-| `strength.py` | Plackett-Luce edge worths: `net_effect_probability`, `probability_timeline`, `worths_from_tricot` |
+| `strength.py` | Plackett-Luce edge worths: `net_effect_probability`, `probability_timeline`; elicitation: `elicitation_units`, `calibrate_anchors`, `worths_from_tricot` |
 | `viz.py` | pyvis rendering (`to_pyvis`, `write_html`) |
 | `toy.py` | `toy_graph()` — the small reference graph; `seeded_toy_graph()` — the same plus an improved seed, its spread (`seed_adoption`), and actors: early adopters, the breeder (with a `breeders_rights` lever and an innovation loop) and consumers |
 
@@ -103,8 +103,16 @@ the system's behaviour when one claim (edge sign) is reversed.
 
 ## Strength conventions
 
-- Latent log-strength of an edge = `log(worth)` + Gumbel noise centred on its median, so
-  P(edge e stronger than f) = w_e / (w_e + w_f) and an edge's median strength is its worth.
+- Latent log-strength of an edge = `log(worth)` + `strength_scale` × Gumbel noise centred on
+  its median, so an edge's median strength is its worth and P(e stronger than f) =
+  v_e / (v_e + v_f) with judged worths v = w^(1/scale) (scale 1: plain Plackett-Luce).
+- **Elicit with two or more anchor links of known elasticity** (e.g. 1 and 0.1).
+  Plackett-Luce log-worths are in units of the judges' noise, so one anchor fixes only the
+  origin; `calibrate_anchors` fits the scale that turns log-worths into log-elasticities
+  and sets `SignedGraph.strength_scale`. With three or more anchors its residuals test
+  whether the judges' scale is consistent. Published elasticities make good anchors.
+- `elicitation_units(graph, anchors)` writes the tricot `units.csv` (edge units named
+  `"source->target"`, plus the anchors); judge them on `ELICITATION_CRITERION`.
   With `log_worth_se`, `log(worth)` is also drawn from a normal (estimation error).
 - Strengths multiply along a path (elasticities chain). Every draw samples each edge once
   and reuses it in all paths through it.

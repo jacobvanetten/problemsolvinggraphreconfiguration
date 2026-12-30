@@ -73,7 +73,9 @@ class SignedEdge(BaseModel):
 class SignedGraph(BaseModel):
     """A signed digraph: at most one edge per ordered node pair, no self-loops.
 
-    ``time_unit`` names the unit of edge delays (e.g. ``"season"``).
+    ``time_unit`` names the unit of edge delays (e.g. ``"season"``). ``strength_scale``
+    is the Gumbel noise scale of edge log-strengths in log-elasticity units: 1 for worths
+    taken from one anchor, or the factor fitted from two or more anchors.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -81,6 +83,7 @@ class SignedGraph(BaseModel):
     nodes: tuple[Node, ...] = ()
     edges: tuple[SignedEdge, ...] = ()
     time_unit: str | None = None
+    strength_scale: float = Field(default=1.0, gt=0)
 
     @model_validator(mode="after")
     def _check_integrity(self) -> SignedGraph:
@@ -122,8 +125,9 @@ class SignedGraph(BaseModel):
 
     def to_networkx(self) -> nx.DiGraph:
         """Build a ``nx.DiGraph``. Edge attributes: ``sign``, ``passage``, ``citation``,
-        ``delay``, ``worth``, ``log_worth_se``; graph attribute ``time_unit``."""
-        g = nx.DiGraph(time_unit=self.time_unit)
+        ``origin``, ``delay``, ``worth``, ``log_worth_se``; graph attributes ``time_unit``,
+        ``strength_scale``."""
+        g = nx.DiGraph(time_unit=self.time_unit, strength_scale=self.strength_scale)
         for n in self.nodes:
             g.add_node(n.id, label=n.label, kind=n.kind)
         for e in self.edges:
@@ -147,7 +151,12 @@ class SignedGraph(BaseModel):
             )
             for u, v, d in g.edges(data=True)
         )
-        return cls(nodes=nodes, edges=edges, time_unit=g.graph.get("time_unit"))
+        return cls(
+            nodes=nodes,
+            edges=edges,
+            time_unit=g.graph.get("time_unit"),
+            strength_scale=g.graph.get("strength_scale", 1.0),
+        )
 
     def edges_dataframe(self) -> pd.DataFrame:
         return pd.DataFrame([e.model_dump() for e in self.edges], columns=list(SignedEdge.model_fields))

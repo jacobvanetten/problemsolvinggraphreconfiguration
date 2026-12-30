@@ -2,11 +2,17 @@
 
 Model
 -----
-An edge's ``worth`` w is a Plackett-Luce worth relative to an anchor link of worth 1
-(proportional pass-through: a 10% change in source gives a 10% change in target).
-Its latent log-strength is ``log w + G`` with G a Gumbel variable, which is the random
-utility model behind Plackett-Luce: P(edge e is stronger than edge f) = w_e / (w_e + w_f).
-G is centred on its median, so an edge's median strength is exactly w (anchor: 1).
+An edge's ``worth`` w is its strength as an elasticity, relative to an anchor link of
+worth 1 (proportional pass-through: a 10% change in source gives a 10% change in target).
+Its latent log-strength is ``log w + b * G`` with G a Gumbel variable centred on its
+median, so an edge's median strength is exactly w. This is the random utility model
+behind Plackett-Luce: P(e stronger than f) = v_e / (v_e + v_f) with judged worths
+v = w ** (1 / b).
+
+The scale b (``SignedGraph.strength_scale``) matters because Plackett-Luce log-worths
+are in units of the judges' noise: consistent judges spread worths further apart than
+noisy ones. With one anchor b = 1 is assumed. With two or more anchors of known
+elasticity (``calibrate_anchors``), b is fitted so worths become elasticities.
 If ``log_worth_se`` is set, ``log w`` itself is also drawn from N(log w, se^2) to carry
 the estimation uncertainty of the worth.
 
@@ -24,6 +30,7 @@ results are reproducible. Loops are not propagated (simple paths only, as elsewh
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 
 import numpy as np
 import pandas as pd
@@ -73,7 +80,7 @@ def sample_log_strengths(
     draws = np.broadcast_to(loc, (n_samples, len(edges))).copy()
     if estimation_error:
         draws += rng.normal(size=draws.shape) * se
-    return draws + rng.gumbel(size=draws.shape) - GUMBEL_MEDIAN
+    return draws + graph.strength_scale * (rng.gumbel(size=draws.shape) - GUMBEL_MEDIAN)
 
 
 def net_effect_probability(
@@ -135,21 +142,73 @@ def probabilities_dataframe(results: list[EffectProbability]) -> pd.DataFrame:
     return pd.DataFrame([r.model_dump() for r in results], columns=list(EffectProbability.model_fields))
 
 
+ELICITATION_CRITERION = (
+    "Strength of the effect: how large a change in the target a 10% change in the source "
+    "causes (its elasticity), whatever its direction."
+)
+
+
+class Calibration(BaseModel):
+    """Map from fitted log-worth to log-elasticity: ``log elasticity = intercept + scale * log_worth``.
+
+    ``residuals`` (per anchor, in log-elasticity) are 0 with two anchors; with three or
+    more they show whether the judges' scale is consistent across the range.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    scale: float
+    intercept: float
+    residuals: dict[str, float]
+
+
+def calibrate_anchors(log_worths: Mapping[str, float], elasticities: Mapping[str, float]) -> Calibration:
+    """Fit the calibration from anchor units' log-worths and their known elasticities.
+
+    One anchor fixes only the intercept (scale 1). Two or more fit both by least squares;
+    a non-positive scale means the judges ranked the anchors against their known order.
+    """
+    if not elasticities:
+        raise ValueError("at least one anchor is needed")
+    missing = sorted(set(elasticities) - set(log_worths))
+    if missing:
+        raise ValueError(f"anchor units not in worths: {', '.join(missing)}")
+    if any(e <= 0 for e in elasticities.values()):
+        raise ValueError("anchor elasticities must be positive")
+    units = list(elasticities)
+    x = np.array([log_worths[u] for u in units])
+    y = np.log([elasticities[u] for u in units])
+    if len(units) == 1:
+        scale, intercept = 1.0, float(y[0] - x[0])
+    else:
+        if np.ptp(x) == 0:
+            raise ValueError("anchors have equal log-worths; the scale cannot be fitted")
+        scale, intercept = (float(v) for v in np.polyfit(x, y, 1))
+        if scale <= 0:
+            raise ValueError(f"fitted scale {scale:.3g} <= 0: judges ranked the anchors against their known order")
+    res = {u: float(yi - (intercept + scale * xi)) for u, xi, yi in zip(units, x, y)}
+    return Calibration(scale=scale, intercept=intercept, residuals=res)
+
+
 def worths_from_tricot(
     graph: SignedGraph,
     worths: pd.DataFrame,
-    anchor: str,
+    anchor: str | Mapping[str, float],
     criterion: str | None = None,
     unit_ids: dict[str, tuple[str, str]] | None = None,
 ) -> SignedGraph:
     """Attach worths from a tricot-ranking ``worths.csv`` to the graph's edges.
 
     Units are edges, identified as ``"source->target"`` unless ``unit_ids`` maps unit ids
-    to edge keys. ``anchor`` is the unit id of the reference link (worth 1); every worth is
-    rescaled as ``exp(log_worth - log_worth_anchor)``, and its standard error is
-    ``sqrt(quasi_var + quasi_var_anchor)`` (quasi-variances approximate the variance of
-    a difference). Edges without a unit keep their current worth.
+    to edge keys. ``anchor`` is either the unit id of one reference link (elasticity 1), or
+    a mapping ``{unit_id: known elasticity}`` of two or more anchors, which also fits the
+    graph's ``strength_scale`` (see :func:`calibrate_anchors`). Each worth becomes
+    ``exp(intercept + scale * log_worth)``; its standard error is
+    ``scale * sqrt(quasi_var + quasi_var_ref)``, with ``ref`` the first anchor
+    (quasi-variances approximate the variance of a difference; the uncertainty of the
+    fitted scale is ignored). Edges without a unit keep their current worth.
     """
+    anchors = {anchor: 1.0} if isinstance(anchor, str) else dict(anchor)
     df = worths
     if "criterion" in df.columns:
         if criterion is None:
@@ -158,21 +217,57 @@ def worths_from_tricot(
         else:
             df = df[df["criterion"] == criterion]
     rows = {str(r.unit_id): r for r in df.itertuples()}
-    if anchor not in rows:
-        raise ValueError(f"anchor unit {anchor!r} not in worths")
+    missing = [a for a in anchors if a not in rows]
+    if missing:
+        raise ValueError(f"anchor unit {missing[0]!r} not in worths")
     keys = unit_ids or {f"{e.source}->{e.target}": e.key for e in graph.edges}
-    unknown = sorted(set(rows) - set(keys) - {anchor})
+    unknown = sorted(set(rows) - set(keys) - set(anchors))
     if unknown:
         raise ValueError(f"worth units match no edge: {', '.join(unknown)}")
 
-    a = rows[anchor]
-    out = graph
+    cal = calibrate_anchors({u: rows[u].log_worth for u in anchors}, anchors)
+    ref = rows[next(iter(anchors))]
+    out = graph.model_copy(update={"strength_scale": cal.scale})
     for unit, r in rows.items():
-        if unit == anchor:
+        if unit in anchors:
             continue
         out = out.with_edge_changes(
             *keys[unit],
-            worth=math.exp(r.log_worth - a.log_worth),
-            log_worth_se=math.sqrt(r.quasi_var + a.quasi_var),
+            worth=math.exp(cal.intercept + cal.scale * r.log_worth),
+            log_worth_se=cal.scale * math.sqrt(r.quasi_var + ref.quasi_var),
         )
     return out
+
+
+def elicitation_units(
+    graph: SignedGraph,
+    anchors: Mapping[str, str],
+    edges: list[tuple[str, str]] | None = None,
+) -> pd.DataFrame:
+    """A tricot ``units.csv`` table (``unit_id, title, text``) for eliciting edge strengths.
+
+    One unit per edge (all edges unless ``edges`` is given), with id ``"source->target"``
+    as :func:`worths_from_tricot` expects, plus one unit per anchor
+    (``{unit_id: text}``, e.g. ``{"anchor_1": "A 10% rise in X raises Y by 10%."}``).
+    Judge them on :data:`ELICITATION_CRITERION`.
+    """
+    label = {n.id: n.display for n in graph.nodes}
+    rows = []
+    for key in edges or [e.key for e in graph.edges]:
+        e = graph.edge(*key)
+        verb = "raises" if e.sign == 1 else "lowers"
+        cite = f" ({e.citation})" if e.citation else ""
+        rows.append(
+            {
+                "unit_id": f"{e.source}->{e.target}",
+                "title": f"{label[e.source]} {verb} {label[e.target]}",
+                "text": (
+                    f"More {label[e.source]} {verb} {label[e.target]}.\n"
+                    f"How large is the change in {label[e.target]} after a 10% change in {label[e.source]}?\n"
+                    f'Evidence{cite}: "{e.passage}"'
+                ),
+            }
+        )
+    for unit, text in anchors.items():
+        rows.append({"unit_id": unit, "title": f"Reference link {unit}", "text": text})
+    return pd.DataFrame(rows, columns=["unit_id", "title", "text"])
